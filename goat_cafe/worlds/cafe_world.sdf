@@ -1,0 +1,166 @@
+<?xml version="1.0" ?>
+<!--
+  cafe_world.sdf
+  Ignition Gazebo (Gazebo Sim) compatible world for ROS 2 Humble.
+
+  Migrated from:  two_wheeled_robot/worlds/cafe.world  (Gazebo Classic / Foxy / Galactic)
+
+  Changes from original:
+    - SDF version bumped to 1.7
+    - Added required Ignition systems: Physics, UserCommands, SceneBroadcaster
+    - Replaced model://ground_plane include with an inline ground plane model
+      (Ignition does not ship a built-in ground_plane; inline is more portable)
+    - Walking actors REMOVED (libActorPlugin.so is Classic-only and not needed)
+    - model://cafe and model://cafe_table URIs kept -- they resolve via
+      GZ_SIM_RESOURCE_PATH set in the launch file
+-->
+<sdf version="1.7">
+  <world name="cafe_world">
+
+    <!-- ============================================================
+         IGNITION SYSTEMS  (mandatory — Ignition is modular)
+         Without these, nothing simulates: no physics, no GUI updates.
+    ============================================================ -->
+    <plugin
+      filename="ignition-gazebo-physics-system"
+      name="ignition::gazebo::systems::Physics">
+    </plugin>
+
+    <plugin
+      filename="ignition-gazebo-user-commands-system"
+      name="ignition::gazebo::systems::UserCommands">
+    </plugin>
+
+    <plugin
+      filename="ignition-gazebo-scene-broadcaster-system"
+      name="ignition::gazebo::systems::SceneBroadcaster">
+    </plugin>
+
+    <!-- ============================================================
+         GUI CAMERA  — initial viewpoint same as original world
+    ============================================================ -->
+    <gui fullscreen="0">
+      <plugin filename="GzScene3D" name="3D View">
+        <ignition-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </ignition-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.4 0.4 0.4</ambient_light>
+        <background_color>0.8 0.8 0.8</background_color>
+        <!-- Same camera pose as original cafe.world -->
+        <camera_pose>0 -18 8.0 0 0.523 1.5707</camera_pose>
+      </plugin>
+    </gui>
+
+    <!-- ============================================================
+         LIGHTING  (unchanged from original)
+    ============================================================ -->
+    <light name="sun" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>0 0.5 -0.9</direction>
+    </light>
+
+    <light name="point_light" type="point">
+      <pose>0 -0.377195 6.59868 0 0 0</pose>
+      <diffuse>0.784314 0.784314 0.784314 1</diffuse>
+      <specular>0.0980392 0.0980392 0.0980392 1</specular>
+      <attenuation>
+        <range>50</range>
+        <constant>0.8</constant>
+        <linear>0</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <cast_shadows>false</cast_shadows>
+    </light>
+
+    <!-- ============================================================
+         GROUND PLANE  (inline — no external model dependency)
+         Classic Gazebo had a built-in "ground_plane" model; Ignition
+         does not, so we define it directly here.
+    ============================================================ -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>100 100</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.8 0.8 0.8 1</ambient>
+            <diffuse>0.8 0.8 0.8 1</diffuse>
+            <specular>0.0 0.0 0.0 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- ============================================================
+         CAFE BUILDING
+         URI resolves via GZ_SIM_RESOURCE_PATH → goat_cafe/models/
+    ============================================================ -->
+    <include>
+      <uri>model://cafe</uri>
+    </include>
+
+    <!-- ============================================================
+         TABLES  (same poses as original cafe.world)
+    ============================================================ -->
+    <include>
+      <name>table1</name>
+      <pose>0.5 -1.6 0.2 0 0 0</pose>
+      <uri>model://cafe_table</uri>
+    </include>
+
+    <include>
+      <name>table2</name>
+      <pose>2.4 -5.5 0.2 0 0 0</pose>
+      <uri>model://cafe_table</uri>
+    </include>
+
+    <include>
+      <name>table3</name>
+      <pose>-1.5 -5.5 0.2 0 0 0</pose>
+      <uri>model://cafe_table</uri>
+    </include>
+
+    <include>
+      <name>table4</name>
+      <pose>2.4 -9 0.2 0 0 0</pose>
+      <uri>model://cafe_table</uri>
+    </include>
+
+    <include>
+      <name>table5</name>
+      <pose>-1.5 -9 0.2 0 0 0</pose>
+      <uri>model://cafe_table</uri>
+    </include>
+
+    <!-- Walking actors from the original world have been REMOVED.
+         libActorPlugin.so is a Gazebo Classic-only plugin.
+         The static cafe environment is fully preserved. -->
+
+  </world>
+</sdf>
