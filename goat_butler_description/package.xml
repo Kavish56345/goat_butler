@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>goat_butler_description</name>
+  <version>1.0.0</version>
+  <description>
+    Robot description package for the GOAT Butler robot.
+    Adapted from two_wheeled_robot (Classic Gazebo / Foxy) to Ignition Gazebo (ROS 2 Humble).
+    Adds Ignition-compatible plugins for differential drive, LiDAR, and IMU
+    on top of the original robot geometry.
+  </description>
+  <maintainer email="todo@todo.todo">GOAT Butler Team</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- URDF / xacro processing -->
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>joint_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+
+  <!-- Ignition Gazebo -->
+  <exec_depend>ros_gz_sim</exec_depend>
+
+  <!-- ROS <-> Ignition topic bridge -->
+  <exec_depend>ros_gz_bridge</exec_depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+  <test_depend>ament_lint_common</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

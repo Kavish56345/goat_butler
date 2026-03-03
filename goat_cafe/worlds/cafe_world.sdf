@@ -36,6 +36,20 @@
       name="ignition::gazebo::systems::SceneBroadcaster">
     </plugin>
 
+    <!-- Sensors system: enables rendering-based sensors (GPU LiDAR, cameras).
+         Required whenever a robot with sensor plugins is spawned in this world. -->
+    <plugin
+      filename="ignition-gazebo-sensors-system"
+      name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- IMU system: processes IMU sensor data -->
+    <plugin
+      filename="ignition-gazebo-imu-system"
+      name="ignition::gazebo::systems::Imu">
+    </plugin>
+
     <!-- ============================================================
          GUI CAMERA  — initial viewpoint same as original world
     ============================================================ -->
