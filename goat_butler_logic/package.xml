@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>goat_butler_logic</name>
+  <version>0.1.0</version>
+  <description>
+    Butler robot brain: BehaviorTree.CPP v3 nodes + TurtleSim P-controller navigation.
+    Handles all 7 assessment milestones including confirmation timeouts, cancel, and skip logic.
+  </description>
+  <maintainer email="admin@goatrobotics.com">GoAt Robotics</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>turtlesim</depend>
+  <depend>behaviortree_cpp_v3</depend>
+  <depend>goat_butler_interfaces</depend>
+  <depend>yaml-cpp</depend>
+  <depend>ament_index_cpp</depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

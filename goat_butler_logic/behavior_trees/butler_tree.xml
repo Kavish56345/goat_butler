@@ -1,0 +1,175 @@
+<!--
+  butler_tree.xml — GoAt Butler Robot
+  BehaviorTree.CPP v3 | All 7 milestones
+
+  KEY DESIGN DECISIONS:
+  ─────────────────────────────────────────────────────────────────────────
+  1. ReactiveSequence wraps Inverter(cancel/skip) + inner Sequence.
+     The inner Sequence has MEMORY — once NavigateTo succeeds, it does
+     NOT restart when ReactiveSequence re-ticks the outer level.
+     This prevents NavigateTo from restarting once WaitForConfirmation begins.
+
+  2. skip_table blackboard key is NOT cleared by CheckSkipMatch (C++ fix).
+     This allows DeliveryRecovery to distinguish "skip" vs "cancel/timeout"
+     by calling CheckSkipMatch again after the ReactiveSequence fails.
+     skip_table is only cleared when a new order arrives (WaitForOrder).
+
+  3. Cancel during kitchen nav → KitchenAbort → NavigateTo home (M4 partial)
+     Cancel during table nav → DeliveryRecovery → kitchen → continue/home (M4 full)
+
+  Blackboard variables:
+    {table_list}               — List of tables for this order
+    {skip_table}               — Table to skip (std_msgs/String via /skip)
+    {cancel_flag}              — Cancel requested (std_msgs/Empty via /cancel)
+    {kitchen_ok}               — Kitchen confirmation result
+    {table_ok}                 — Table confirmation result
+    {current_table}            — Current table being served (set by IterateTables)
+    {is_last_table}            — True when current_table is the final one
+    {confirmation_timeout_ms}  — Timeout in ms (from cafe_config.yaml)
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+
+    <KeepRunningUntilFailure>
+      <Sequence name="OrderCycle">
+
+        <!-- ═══════════════════════════════════════════════════════
+             STEP 0 — Wait for order
+             Clears all stale flags and blocks until /order arrives.
+        ═══════════════════════════════════════════════════════════ -->
+        <Action ID="WaitForOrder" table_list="{table_list}"/>
+
+        <!-- ═══════════════════════════════════════════════════════
+             STEP 1 — Kitchen Phase (M1, M2, M3a, M4-kitchen)
+             ReactiveSequence: monitors cancel on every tick.
+             Inner Sequence (with memory): NavigateTo does NOT restart
+             once it succeeds and WaitForConfirmation begins.
+
+             On cancel  → KitchenAbort  → NavigateTo home (M4: no kitchen)
+             On timeout → WaitConfirm times out → inner Seq fails
+                       → ReactiveSequence fails → KitchenAbort → home (M3a)
+             On confirm → proceeds to delivery loop
+        ═══════════════════════════════════════════════════════════ -->
+        <Fallback name="KitchenPhase">
+
+          <!-- Branch A: go to kitchen and wait for confirmation -->
+          <ReactiveSequence name="KitchenAttempt">
+            <Inverter>
+              <Condition ID="CheckCancel" flag="{cancel_flag}"/>
+            </Inverter>
+            <!-- Memory Sequence: NavigateTo only runs ONCE -->
+            <Sequence name="KitchenSteps">
+              <Action ID="NavigateTo" goal="kitchen"/>
+              <Timeout msec="{confirmation_timeout_ms}">
+                <Action ID="WaitForConfirmation"
+                        location="kitchen"
+                        confirmed="{kitchen_ok}"/>
+              </Timeout>
+              <Condition ID="CheckConfirmed" flag="{kitchen_ok}"/>
+            </Sequence>
+          </ReactiveSequence>
+
+          <!-- Branch B: kitchen failed/cancelled → go home and abort mission -->
+          <Sequence name="KitchenAbort">
+            <Action ID="NavigateTo" goal="home"/>
+            <AlwaysFailure/>
+          </Sequence>
+
+        </Fallback>
+
+        <!-- ═══════════════════════════════════════════════════════
+             STEP 2 — Delivery Loop (M5, M6, M7)
+             IterateTables gives one table per cycle via blackboard.
+             Returns FAILURE when all tables are done → exits loop.
+             ForceSuccess ensures the outer OrderCycle continues
+             to the final "NavigateTo home" step.
+        ═══════════════════════════════════════════════════════════ -->
+        <ForceSuccess>
+          <KeepRunningUntilFailure>
+            <Sequence name="PerTableCycle">
+
+              <!-- Advance to next table; FAILURE = all tables done -->
+              <Action ID="IterateTables"
+                      table_list="{table_list}"
+                      current_table="{current_table}"
+                      is_last_table="{is_last_table}"/>
+
+              <!-- ─────────────────────────────────────────────────
+                   Table delivery with recovery fallback
+              ───────────────────────────────────────────────────── -->
+              <Fallback name="TableAttempt">
+
+                <!-- Branch A: Navigate + Confirm (reactive to skip/cancel)
+                     ReactiveSequence monitors skip and cancel every tick.
+                     Inner memory Sequence prevents NavigateTo restart. -->
+                <ReactiveSequence name="NavigateAndConfirm">
+                  <Inverter>
+                    <!-- M7: skip if this table was requested to be skipped -->
+                    <Condition ID="CheckSkipMatch"
+                               skip_table="{skip_table}"
+                               current_table="{current_table}"/>
+                  </Inverter>
+                  <Inverter>
+                    <!-- M4: cancel while going to table -->
+                    <Condition ID="CheckCancel" flag="{cancel_flag}"/>
+                  </Inverter>
+                  <!-- Memory Sequence: NavigateTo runs ONCE, then WaitForConfirmation -->
+                  <Sequence name="TableSteps">
+                    <Action ID="NavigateTo" goal="{current_table}"/>
+                    <Timeout msec="{confirmation_timeout_ms}">
+                      <Action ID="WaitForConfirmation"
+                              location="{current_table}"
+                              confirmed="{table_ok}"/>
+                    </Timeout>
+                    <Condition ID="CheckConfirmed" flag="{table_ok}"/>
+                  </Sequence>
+                </ReactiveSequence>
+
+                <!-- Branch B: Recovery
+                     Distinguishes WHY branch A failed:
+
+                     • Was a SKIP  (skip_table == current_table):
+                         → CheckSkipMatch returns SUCCESS → Fallback done
+                         → No kitchen visit, just continue to next table (M7)
+
+                     • Was CANCEL or TIMEOUT:
+                         → CheckSkipMatch returns FAILURE
+                         → NavigateTo kitchen first (M3b / M4 / M6)
+                         → AlwaysSuccess so PerTableCycle can continue
+                           (if last table, IterateTables will FAILURE next
+                            iteration → loop exits → NavigateTo home)
+                -->
+                <Sequence name="DeliveryRecovery">
+                  <Fallback name="RecoveryDecision">
+
+                    <!-- Was a skip: no kitchen needed, just move on -->
+                    <Condition ID="CheckSkipMatch"
+                               skip_table="{skip_table}"
+                               current_table="{current_table}"/>
+
+                    <!-- Was cancel/timeout: go to kitchen first -->
+                    <Sequence name="KitchenReturn">
+                      <Action ID="NavigateTo" goal="kitchen"/>
+                      <AlwaysSuccess/>
+                    </Sequence>
+
+                  </Fallback>
+                </Sequence>
+
+              </Fallback>
+
+            </Sequence>
+          </KeepRunningUntilFailure>
+        </ForceSuccess>
+
+        <!-- ═══════════════════════════════════════════════════════
+             STEP 3 — Return to Home
+             Reached after all tables delivered (or recovery complete).
+        ═══════════════════════════════════════════════════════════ -->
+        <Action ID="NavigateTo" goal="home"/>
+
+      </Sequence>
+    </KeepRunningUntilFailure>
+
+  </BehaviorTree>
+</root>

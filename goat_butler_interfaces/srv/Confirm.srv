@@ -1,0 +1,6 @@
+# Confirm service: called by host/customer to confirm robot arrival at a location
+# location_id: the location the robot is waiting at, e.g. "kitchen", "table1"
+string location_id
+---
+# confirmed: true if the host/customer acknowledges the robot
+bool confirmed

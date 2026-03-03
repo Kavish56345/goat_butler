@@ -1,0 +1,44 @@
+# cafe_config.yaml
+# TurtleSim coordinate space: 0.0 – 11.08 units.
+# All coordinates kept in [1.0, 10.0] to avoid turtle hitting walls.
+#
+# To tune: launch turtlesim_node, echo /turtle1/pose to see live position.
+
+locations:
+  home:
+    x: 5.5
+    y: 5.5
+    theta: 0.0
+
+  kitchen:
+    x: 2.0
+    y: 2.0
+    theta: 0.0
+
+  table1:
+    x: 9.0
+    y: 2.0
+    theta: 0.0
+
+  table2:
+    x: 9.0
+    y: 5.5
+    theta: 0.0
+
+  table3:
+    x: 9.0
+    y: 9.0
+    theta: 0.0
+
+# P-controller gains for TurtleSim navigation
+# Tune linear_kp / angular_kp if the turtle oscillates or moves too slowly
+controller:
+  linear_speed:       0.8    # Constant forward speed in Phase 2 (m/s) — lower = slower
+  angular_kp:        3.5    # Proportional gain for rotation
+  goal_tolerance:    0.40   # Distance (m) at which goal is considered reached (increased)
+  alignment_threshold: 0.087 # Radians (~5 deg) — must be aligned before moving forward
+  heading_threshold: 0.785  # Radians (~45 deg) — above this: rotate only, no forward motion
+
+# Timeout for kitchen/table confirmation (milliseconds)
+timeouts:
+  confirmation_ms: 5000
