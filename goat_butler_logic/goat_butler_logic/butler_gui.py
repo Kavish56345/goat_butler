@@ -54,18 +54,39 @@ class ButlerGUINode(Node):
         self.get_logger().info('Cancel sent.')
 
     def call_confirm(self, location: str) -> bool:
-        """Synchronous service call — runs in the ROS2 thread."""
+        """Async service call — runs in a daemon thread (NOT in the executor).
+
+        We must NOT call spin_until_future_complete here because the
+        MultiThreadedExecutor is already spinning on this node in main().
+        Instead we use call_async() and poll future.done() with a sleep
+        loop — the executor processes the response in the background.
+        """
+        import time
         client = self.create_client(Confirm, '/confirm')
         if not client.wait_for_service(timeout_sec=2.0):
-            self.get_logger().warn(f'/confirm service not available (robot not waiting at {location}?)')
+            self.get_logger().warn(
+                f'/confirm service not available (robot not waiting at {location}?)')
             return False
         req = Confirm.Request()
         req.location_id = location
         future = client.call_async(req)
-        rclpy.spin_until_future_complete(self, future, timeout_sec=3.0)
-        if future.result() and future.result().confirmed:
-            self.get_logger().info(f'Confirmed at {location}!')
-            return True
+
+        # Poll — executor (running in main thread pool) will fill the future
+        timeout = 5.0
+        start   = time.monotonic()
+        while not future.done():
+            if time.monotonic() - start > timeout:
+                self.get_logger().warn(f'Confirm at {location} timed out (5 s).')
+                return False
+            time.sleep(0.05)
+
+        try:
+            result = future.result()
+            if result and result.confirmed:
+                self.get_logger().info(f'Confirmed at {location}!')
+                return True
+        except Exception as exc:
+            self.get_logger().error(f'Service call exception: {exc}')
         self.get_logger().warn(f'Confirm at {location} rejected or timed out.')
         return False
 
@@ -266,16 +287,23 @@ def main():
     rclpy.init()
     ros_node = ButlerGUINode()
 
-    # Spin ROS2 in a background thread
+    # MultiThreadedExecutor lets the service response callback and topic
+    # publishers run concurrently without crashing each other.
+    executor = rclpy.executors.MultiThreadedExecutor()
+    executor.add_node(ros_node)
+
     spin_thread = threading.Thread(
-        target=rclpy.spin, args=(ros_node,), daemon=True)
+        target=executor.spin, daemon=True)
     spin_thread.start()
 
-    gui = ButlerGUI(ros_node)
-    gui.run()
-
-    ros_node.destroy_node()
-    rclpy.shutdown()
+    try:
+        gui = ButlerGUI(ros_node)
+        gui.run()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        ros_node.destroy_node()
+        rclpy.shutdown()
 
 
 if __name__ == '__main__':

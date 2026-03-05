@@ -2,6 +2,8 @@
  * bt_nodes.hpp
  * GoAt Butler Robot — BehaviorTree.CPP v3 custom node declarations.
  *
+ * Navigation back-end: Nav2 NavigateToPose action (replaces TurtleSim P-controller).
+ *
  * All nodes share a single rclcpp::Node for ROS2 communication.
  * The node pointer is injected at construction via NodeConfiguration.
  *
@@ -14,8 +16,7 @@
  *   "current_table"          : std::string
  *   "is_last_table"          : bool
  *   "confirmation_timeout_ms": int
- *   "current_pose"           : turtlesim::msg::Pose  (written by main.cpp)
- *   "locations"              : std::map<std::string, geometry_msgs::msg::Pose2D>
+ *   "locations"              : std::map<std::string, Pose2D>
  */
 
 #pragma once
@@ -25,10 +26,14 @@
 #include <vector>
 #include <cmath>
 #include <chrono>
+#include <map>
 
 #include "rclcpp/rclcpp.hpp"
+#include "rclcpp_action/rclcpp_action.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "turtlesim/msg/pose.hpp"
+#include "nav_msgs/msg/odometry.hpp"
+#include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "geometry_msgs/msg/pose_stamped.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "goat_butler_interfaces/srv/confirm.hpp"
 
@@ -38,23 +43,32 @@
 #include "behaviortree_cpp_v3/decorators/timeout_node.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Helper: Pose2D-like struct stored on the blackboard for each named location
+// Helper: 2D pose struct stored on the blackboard for each named location.
+// theta is the desired final heading (radians) at the destination.
 // ─────────────────────────────────────────────────────────────────────────────
 struct Pose2D {
   double x{0.0};
   double y{0.0};
-  double theta{0.0};
+  double theta{0.0};   // yaw in radians → converted to quaternion for Nav2
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NavigateTo
-// Drives the turtle to a named location (looked up from blackboard "locations").
-// Two-phase P-controller: rotate-first if |heading_err| > heading_threshold,
-// then translate+steer simultaneously.
+//
+// Sends a NavigateToPose goal to Nav2 and waits asynchronously until
+// Nav2 reports SUCCESS or ABORTED/CANCELLED.
+//
+// States:
+//   onStart()   — build and send goal to /navigate_to_pose action server
+//   onRunning() — poll rclcpp_action result handle; cancel goal on halt
+//   onHalted()  — cancel goal if still in-flight
 // ─────────────────────────────────────────────────────────────────────────────
 class NavigateTo : public BT::StatefulActionNode
 {
 public:
+  using Nav2Goal = nav2_msgs::action::NavigateToPose;
+  using GoalHandle = rclcpp_action::ClientGoalHandle<Nav2Goal>;
+
   NavigateTo(const std::string & name,
              const BT::NodeConfiguration & config,
              std::shared_ptr<rclcpp::Node> node);
@@ -66,18 +80,17 @@ public:
   void           onHalted()  override;
 
 private:
-  void stop();
-  static double normalizeAngle(double a);
-
   std::shared_ptr<rclcpp::Node> node_;
-  rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr vel_pub_;
+  rclcpp_action::Client<Nav2Goal>::SharedPtr nav_client_;
+  std::shared_future<GoalHandle::SharedPtr>  goal_future_;
+  GoalHandle::SharedPtr                      goal_handle_;
 
-  Pose2D goal_;                       // target location loaded in onStart()
-  double linear_speed_{0.8};          // fixed forward speed (Phase 2)
-  double angular_kp_{3.5};
-  double goal_tolerance_{0.40};
-  double alignment_threshold_{0.087}; // ~5° — must face goal before moving
-  double heading_threshold_{0.785};   // ~45° — above this: rotate only
+  bool goal_sent_{false};   // true after send_goal_async returned
+  bool result_ready_{false};
+  bool success_{false};
+
+  // Convert yaw angle to quaternion (z, w components for 2D rotation)
+  static void yawToQuaternion(double yaw, double & qz, double & qw);
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -126,13 +139,12 @@ private:
   using Confirm = goat_butler_interfaces::srv::Confirm;
   std::shared_ptr<rclcpp::Node> node_;
   rclcpp::Service<Confirm>::SharedPtr srv_;
-  bool confirmed_{false};
+  bool        confirmed_{false};
   std::string location_;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CheckConfirmed
-// Simple condition: returns SUCCESS if the boolean port "flag" is true.
+// CheckConfirmed — returns SUCCESS if boolean port "flag" is true.
 // ─────────────────────────────────────────────────────────────────────────────
 class CheckConfirmed : public BT::ConditionNode
 {
@@ -143,9 +155,7 @@ public:
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CheckCancel
-// Returns SUCCESS (causing Inverter to fail the ReactiveSequence) when
-// the cancel_flag blackboard variable is true. Resets the flag after read.
+// CheckCancel — returns SUCCESS when cancel_flag is true (resets flag after read).
 // ─────────────────────────────────────────────────────────────────────────────
 class CheckCancel : public BT::ConditionNode
 {
@@ -156,9 +166,7 @@ public:
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CheckSkipMatch
-// Returns SUCCESS if skip_table == current_table (triggering the Inverter
-// to halt NavigateTo). Clears skip_table after matching.
+// CheckSkipMatch — returns SUCCESS if skip_table == current_table.
 // ─────────────────────────────────────────────────────────────────────────────
 class CheckSkipMatch : public BT::ConditionNode
 {
@@ -169,9 +177,7 @@ public:
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CheckIsLastTable
-// Returns SUCCESS if the "flag" (is_last_table) blackboard variable is true.
-// Used in TableGate to decide whether to go back to kitchen on timeout.
+// CheckIsLastTable — returns SUCCESS if is_last_table flag is true.
 // ─────────────────────────────────────────────────────────────────────────────
 class CheckIsLastTable : public BT::ConditionNode
 {
@@ -186,17 +192,14 @@ public:
 // Synchronous node — advances through table_list one table per tick.
 // The current index ("table_index") is stored on the blackboard so it
 // survives across KeepRunningUntilFailure re-ticks.
-// Returns SUCCESS with {current_table} set, or FAILURE when all tables
-// have been visited (which breaks the KeepRunningUntilFailure loop).
+// Returns SUCCESS with {current_table} set, or FAILURE when all tables done.
 // WaitForOrder resets "table_index" to 0 at the start of each new order.
 // ─────────────────────────────────────────────────────────────────────────────
 class IterateTables : public BT::SyncActionNode
 {
 public:
   IterateTables(const std::string & name, const BT::NodeConfiguration & config);
-
   static BT::PortsList providedPorts();
-
   BT::NodeStatus tick() override;
 };
 

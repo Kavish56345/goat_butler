@@ -2,14 +2,19 @@
  * main.cpp
  * GoAt Butler Robot — ROS2 node entry point.
  *
+ * Navigation back-end: Nav2 NavigateToPose action (replaces TurtleSim).
+ *
  * Responsibilities:
- *   1. Load cafe_config.yaml → populate blackboard with locations + controller params
- *   2. Subscribe /turtle1/pose  → update blackboard "current_pose"
- *   3. Subscribe /order          → update blackboard "table_list"
- *   4. Subscribe /skip           → update blackboard "skip_table"
- *   5. Subscribe /cancel         → update blackboard "cancel_flag"
+ *   1. Load cafe_config.yaml → populate blackboard with locations
+ *   2. Subscribe /odom  → (optional telemetry, not used for navigation)
+ *   3. Subscribe /order → update blackboard "table_list"
+ *   4. Subscribe /skip  → update blackboard "skip_table"
+ *   5. Subscribe /cancel → update blackboard "cancel_flag"
  *   6. Register all custom BT nodes
  *   7. Load behavior_trees/butler_tree.xml and tick at 50 ms
+ *
+ * Navigation is handled entirely by Nav2 via the NavigateToPose action.
+ * No pose feedback is needed in main.cpp any more.
  */
 
 #include <memory>
@@ -21,7 +26,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "std_msgs/msg/empty.hpp"
-#include "turtlesim/msg/pose.hpp"
+#include "nav_msgs/msg/odometry.hpp"
 #include "goat_butler_interfaces/msg/order.hpp"
 
 #include "behaviortree_cpp_v3/bt_factory.h"
@@ -49,18 +54,11 @@ static void loadConfig(const std::string & yaml_path,
     p.y     = kv.second["y"].as<double>();
     p.theta = kv.second["theta"].as<double>(0.0);
     locations[kv.first.as<std::string>()] = p;
-    RCLCPP_INFO(node->get_logger(), "  Loaded location '%s': (%.2f, %.2f)",
-                kv.first.as<std::string>().c_str(), p.x, p.y);
+    RCLCPP_INFO(node->get_logger(),
+                "  Loaded location '%s': (%.2f, %.2f, θ=%.2f)",
+                kv.first.as<std::string>().c_str(), p.x, p.y, p.theta);
   }
   bb->set("locations", locations);
-
-  // ── Controller params ─────────────────────────────────────────────────────
-  auto ctrl = cfg["controller"];
-  bb->set("linear_speed",        ctrl["linear_speed"].as<double>(0.8));
-  bb->set("angular_kp",          ctrl["angular_kp"].as<double>(3.5));
-  bb->set("goal_tolerance",      ctrl["goal_tolerance"].as<double>(0.40));
-  bb->set("alignment_threshold", ctrl["alignment_threshold"].as<double>(0.087));
-  bb->set("heading_threshold",   ctrl["heading_threshold"].as<double>(0.785));
 
   // ── Timeouts ──────────────────────────────────────────────────────────────
   bb->set("confirmation_timeout_ms",
@@ -77,35 +75,33 @@ int main(int argc, char ** argv)
   rclcpp::init(argc, argv);
   auto node = rclcpp::Node::make_shared("butler_node");
 
-  RCLCPP_INFO(node->get_logger(), "GoAt Butler Node starting...");
+  RCLCPP_INFO(node->get_logger(), "GoAt Butler Node starting (Nav2 back-end)...");
 
   // ── Blackboard ────────────────────────────────────────────────────────────
   auto bb = BT::Blackboard::create();
 
-  // Initialise all blackboard variables to safe defaults
-  bb->set<std::vector<std::string>>("table_list",  {});
-  bb->set<std::string>("skip_table",               "");
-  bb->set<bool>("cancel_flag",                     false);
-  bb->set<bool>("kitchen_ok",                      false);
-  bb->set<bool>("table_ok",                        false);
-  bb->set<std::string>("current_table",            "");
-  bb->set<bool>("is_last_table",                   false);
-  bb->set<int>("table_index",                      0);    // IterateTables index
-  bb->set<turtlesim::msg::Pose>("current_pose",    turtlesim::msg::Pose{});
+  bb->set<std::vector<std::string>>("table_list",   {});
+  bb->set<std::string>("skip_table",                "");
+  bb->set<bool>("cancel_flag",                      false);
+  bb->set<bool>("kitchen_ok",                       false);
+  bb->set<bool>("table_ok",                         false);
+  bb->set<std::string>("current_table",             "");
+  bb->set<bool>("is_last_table",                    false);
+  bb->set<int>("table_index",                       0);
 
   // ── Load YAML config ──────────────────────────────────────────────────────
-  // Resolve path relative to the installed share directory
-  std::string pkg_share  = ament_index_cpp::get_package_share_directory("goat_butler_logic");
-  std::string yaml_path  = pkg_share + "/config/cafe_config.yaml";
+  std::string pkg_share = ament_index_cpp::get_package_share_directory("goat_butler_logic");
+  std::string yaml_path = pkg_share + "/config/cafe_config.yaml";
   loadConfig(yaml_path, bb, node);
 
   // ── ROS2 Subscribers ──────────────────────────────────────────────────────
 
-  // /turtle1/pose → blackboard "current_pose"
-  auto pose_sub = node->create_subscription<turtlesim::msg::Pose>(
-    "/turtle1/pose", 10,
-    [&bb](const turtlesim::msg::Pose::SharedPtr msg) {
-      bb->set("current_pose", *msg);
+  // /odom → kept for future telemetry / monitoring (not used by BT nodes)
+  auto odom_sub = node->create_subscription<nav_msgs::msg::Odometry>(
+    "/odom", 10,
+    [&node](const nav_msgs::msg::Odometry::SharedPtr msg) {
+      // Pose available here if needed by future BT nodes
+      (void)msg;
     });
 
   // /order → blackboard "table_list"
@@ -115,7 +111,7 @@ int main(int argc, char ** argv)
       if (msg->status == "new") {
         std::vector<std::string> tables(msg->table_ids.begin(), msg->table_ids.end());
         bb->set("table_list", tables);
-        RCLCPP_INFO(node->get_logger(), 
+        RCLCPP_INFO(node->get_logger(),
                     "[/order] New order received: %zu tables.", tables.size());
       } else if (msg->status == "cancel") {
         bb->set<bool>("cancel_flag", true);
@@ -123,15 +119,16 @@ int main(int argc, char ** argv)
       }
     });
 
-  // /skip → blackboard "skip_table" (table name to skip)
+  // /skip → blackboard "skip_table"
   auto skip_sub = node->create_subscription<std_msgs::msg::String>(
     "/skip", 10,
     [&bb, node](const std_msgs::msg::String::SharedPtr msg) {
       bb->set<std::string>("skip_table", msg->data);
-      RCLCPP_INFO(node->get_logger(), "[/skip] Skip requested for: '%s'", msg->data.c_str());
+      RCLCPP_INFO(node->get_logger(),
+                  "[/skip] Skip requested for: '%s'", msg->data.c_str());
     });
 
-  // /cancel → blackboard "cancel_flag" (emergency cancel via standalone topic)
+  // /cancel → blackboard "cancel_flag"
   auto cancel_sub = node->create_subscription<std_msgs::msg::Empty>(
     "/cancel", 10,
     [&bb, node](const std_msgs::msg::Empty::SharedPtr) {
@@ -147,11 +144,12 @@ int main(int argc, char ** argv)
   std::string xml_path = pkg_share + "/behavior_trees/butler_tree.xml";
   auto tree = factory.createTreeFromFile(xml_path, bb);
 
-  // ── Logger (prints tree status to console) ────────────────────────────────
   BT::StdCoutLogger logger(tree);
 
   RCLCPP_INFO(node->get_logger(),
               "BT loaded. Ticking at 50ms. Publish /order to begin.");
+  RCLCPP_INFO(node->get_logger(),
+              "Navigation: Nav2 NavigateToPose action on /navigate_to_pose");
 
   // ── Main loop: spin ROS2 + tick BT ───────────────────────────────────────
   rclcpp::Rate rate(20);  // 20 Hz = 50ms tick

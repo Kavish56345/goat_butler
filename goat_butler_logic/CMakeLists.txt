@@ -8,10 +8,12 @@ endif()
 # ── Dependencies ──────────────────────────────────────────────────────────────
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(nav2_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(turtlesim REQUIRED)
-find_package(behaviortree_cpp_v3 REQUIRED)      # correct ROS2 package name
+find_package(behaviortree_cpp_v3 REQUIRED)
 find_package(goat_butler_interfaces REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(yaml-cpp REQUIRED)
@@ -28,9 +30,11 @@ target_include_directories(butler_node PRIVATE
 
 ament_target_dependencies(butler_node
   rclcpp
+  rclcpp_action
   geometry_msgs
+  nav_msgs
+  nav2_msgs
   std_msgs
-  turtlesim
   goat_butler_interfaces
   ament_index_cpp
   behaviortree_cpp_v3

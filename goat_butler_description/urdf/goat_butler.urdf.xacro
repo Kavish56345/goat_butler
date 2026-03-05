@@ -32,10 +32,14 @@
   <xacro:property name="wheel_xoff"   value="0.221"/>
   <xacro:property name="caster_xoff"  value="0.217"/>
 
-  <!-- Wheel separation (center-to-center along Y):
-       each wheel sits at y = ±(base_width/2 + wheel_ygap) = ±0.23
-       so total separation = 0.46 m  -->
-  <xacro:property name="wheel_separation" value="0.46"/>
+  <!-- Wheel separation calibration:
+       Physical center-to-center = 0.46 m (each wheel at y = ±0.23).
+       Ignition Fortress DiffDrive plugin produces 2× the real angular
+       odometry when configured with the physical value — empirically the
+       plugin treats this as a half-track (radius), not full track.
+       Fix: use 2 × physical = 0.92 m so odom matches 1 real turn = 1 odom turn.
+       Re-calibrate if needed: multiply/divide by observed ratio. -->
+  <xacro:property name="wheel_separation" value="0.92"/>
 
   <!-- ==================== INERTIA MACROS =============================== -->
   <xacro:macro name="box_inertia" params="m w h d">
@@ -142,9 +146,13 @@
         <surface>
           <friction>
             <ode>
-              <mu>1.0</mu>
-              <mu2>1.0</mu2>
-              <fdir1>1 0 0</fdir1>
+              <!-- mu  = traction along rolling direction (high → grips fwd/back)
+                   mu2 = traction perpendicular to rolling (low → can slip laterally)
+                   No fdir1 → ODE picks contact-relative frame automatically.
+                   Lower mu2 reduces sideways resistance during turns, improving
+                   the match between wheel encoder angle and true robot rotation. -->
+              <mu>1.5</mu>
+              <mu2>0.8</mu2>
             </ode>
           </friction>
           <contact>
@@ -255,10 +263,10 @@
       <!-- PID gains for the wheel velocity controllers.
            Default Kp=1.0 is insufficient for rotation — the wheel torque
            differential is too small to overcome body inertia. -->
-      <left_p_gain>50.0</left_p_gain>
+      <left_p_gain>20.0</left_p_gain>
       <left_i_gain>0.5</left_i_gain>
       <left_d_gain>1.0</left_d_gain>
-      <right_p_gain>50.0</right_p_gain>
+      <right_p_gain>20.0</right_p_gain>
       <right_i_gain>0.5</right_i_gain>
       <right_d_gain>1.0</right_d_gain>
     </plugin>
