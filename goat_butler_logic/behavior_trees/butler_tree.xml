@@ -78,7 +78,7 @@
         </Fallback>
 
         <!-- ═══════════════════════════════════════════════════════
-             STEP 2 — Delivery Loop (M5, M6, M7)
+             STEP 2 — Delivery Loop (M5, M6, M7, M4-table)
              IterateTables gives one table per cycle via blackboard.
              Returns FAILURE when all tables are done → exits loop.
              ForceSuccess ensures the outer OrderCycle continues
@@ -106,8 +106,8 @@
                   <Inverter>
                     <!-- M7: skip if this table was requested to be skipped -->
                     <Condition ID="CheckSkipMatch"
-                               skip_table="{skip_table}"
-                               current_table="{current_table}"/>
+                                skip_table="{skip_table}"
+                                current_table="{current_table}"/>
                   </Inverter>
                   <Inverter>
                     <!-- M4: cancel while going to table -->
@@ -125,34 +125,28 @@
                   </Sequence>
                 </ReactiveSequence>
 
-                <!-- Branch B: Recovery
-                     Distinguishes WHY branch A failed:
-
-                     • Was a SKIP  (skip_table == current_table):
-                         → CheckSkipMatch returns SUCCESS → Fallback done
-                         → No kitchen visit, just continue to next table (M7)
-
-                     • Was CANCEL or TIMEOUT:
-                         → CheckSkipMatch returns FAILURE
-                         → NavigateTo kitchen first (M3b / M4 / M6)
-                         → AlwaysSuccess so PerTableCycle can continue
-                           (if last table, IterateTables will FAILURE next
-                            iteration → loop exits → NavigateTo home)
+                <!-- Branch B: Recovery (M3b, M4, M6, M7)
+                     If Branch A fails, we reach here.
+                     We set a flag indicating we need to visit the kitchenlater,
+                     then decide whether to CONTINUE the loop or ABORT it.
                 -->
-                <Sequence name="DeliveryRecovery">
-                  <Fallback name="RecoveryDecision">
+                <Sequence name="TableRecovery">
+                  <!-- M3b/M6/M7: Record that we need to return to kitchen eventually -->
+                  <Action ID="SetFlag" field="needs_kitchen_return" value="true"/>
 
-                    <!-- Was a skip: no kitchen needed, just move on -->
+                  <Fallback name="ContinueOrAbort">
+                    <!-- If it was a SKIP (M7): SUCCESS → Continue to next table -->
                     <Condition ID="CheckSkipMatch"
                                skip_table="{skip_table}"
                                current_table="{current_table}"/>
 
-                    <!-- Was cancel/timeout: go to kitchen first -->
-                    <Sequence name="KitchenReturn">
-                      <Action ID="NavigateTo" goal="kitchen"/>
-                      <AlwaysSuccess/>
-                    </Sequence>
+                    <!-- If it was a CANCEL (M4): FAILURE → Break the loop -->
+                    <Inverter>
+                      <Condition ID="WasCancelRequested" flag="{cancel_flag}"/>
+                    </Inverter>
 
+                    <!-- If it was a TIMEOUT (M3b/M6): SUCCESS → Continue to next table -->
+                    <AlwaysSuccess/>
                   </Fallback>
                 </Sequence>
 
@@ -163,9 +157,18 @@
         </ForceSuccess>
 
         <!-- ═══════════════════════════════════════════════════════
-             STEP 3 — Return to Home
-             Reached after all tables delivered (or recovery complete).
+             STEP 3 — Final Return Sequence (M3b, M4, M6, M7)
+             If we skipped any delivery or were cancelled, visit
+             the kitchen before going home.
         ═══════════════════════════════════════════════════════════ -->
+        <Fallback name="HomeComing">
+           <Sequence name="KitchenCleanUp">
+              <Condition ID="CheckConfirmed" flag="{needs_kitchen_return}"/>
+              <Action ID="NavigateTo" goal="kitchen"/>
+           </Sequence>
+           <AlwaysSuccess/>
+        </Fallback>
+
         <Action ID="NavigateTo" goal="home"/>
 
       </Sequence>

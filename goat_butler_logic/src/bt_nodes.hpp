@@ -169,6 +169,28 @@ public:
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
+// WasCancelRequested — returns SUCCESS if cancel_flag is true (does NOT reset).
+// ─────────────────────────────────────────────────────────────────────────────
+class WasCancelRequested : public BT::ConditionNode
+{
+public:
+  WasCancelRequested(const std::string & name, const BT::NodeConfiguration & config);
+  static BT::PortsList providedPorts();
+  BT::NodeStatus tick() override;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SetFlag — sets a boolean blackboard key to a specific value.
+// ─────────────────────────────────────────────────────────────────────────────
+class SetFlag : public BT::SyncActionNode
+{
+public:
+  SetFlag(const std::string & name, const BT::NodeConfiguration & config);
+  static BT::PortsList providedPorts();
+  BT::NodeStatus tick() override;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
 // CheckSkipMatch — returns SUCCESS if skip_table == current_table.
 // ─────────────────────────────────────────────────────────────────────────────
 class CheckSkipMatch : public BT::ConditionNode

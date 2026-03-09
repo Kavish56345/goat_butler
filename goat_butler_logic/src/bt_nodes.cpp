@@ -168,6 +168,7 @@ BT::NodeStatus WaitForOrder::onStart()
   config().blackboard->set<bool>("cancel_flag", false);
   config().blackboard->set<bool>("kitchen_ok",  false);
   config().blackboard->set<bool>("table_ok",    false);
+  config().blackboard->set<bool>("needs_kitchen_return", false);
   config().blackboard->set<int>("table_index",  0);  // Reset iterator for new order
 
   RCLCPP_INFO(node_->get_logger(), "[WaitForOrder] Waiting for order on /order ...");
@@ -304,6 +305,52 @@ BT::NodeStatus CheckCancel::tick()
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
+// WasCancelRequested
+// ═════════════════════════════════════════════════════════════════════════════
+
+WasCancelRequested::WasCancelRequested(const std::string & name, const BT::NodeConfiguration & config)
+: BT::ConditionNode(name, config) {}
+
+BT::PortsList WasCancelRequested::providedPorts()
+{
+  return { BT::InputPort<bool>("flag") };
+}
+
+BT::NodeStatus WasCancelRequested::tick()
+{
+  bool flag = false;
+  getInput("flag", flag);
+  return flag ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SetFlag
+// ═════════════════════════════════════════════════════════════════════════════
+
+SetFlag::SetFlag(const std::string & name, const BT::NodeConfiguration & config)
+: BT::SyncActionNode(name, config) {}
+
+BT::PortsList SetFlag::providedPorts()
+{
+  return {
+    BT::InputPort<std::string>("field"),
+    BT::InputPort<bool>("value")
+  };
+}
+
+BT::NodeStatus SetFlag::tick()
+{
+  std::string field;
+  bool value;
+  if (!getInput("field", field) || !getInput("value", value)) {
+    return BT::NodeStatus::FAILURE;
+  }
+  config().blackboard->set(field, value);
+  return BT::NodeStatus::SUCCESS;
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════════
 // CheckSkipMatch
 // ═════════════════════════════════════════════════════════════════════════════
 
@@ -432,6 +479,8 @@ void registerButlerNodes(BT::BehaviorTreeFactory & factory,
 
   factory.registerNodeType<CheckConfirmed>("CheckConfirmed");
   factory.registerNodeType<CheckCancel>("CheckCancel");
+  factory.registerNodeType<WasCancelRequested>("WasCancelRequested");
+  factory.registerNodeType<SetFlag>("SetFlag");
   factory.registerNodeType<CheckSkipMatch>("CheckSkipMatch");
   factory.registerNodeType<CheckIsLastTable>("CheckIsLastTable");
 }
