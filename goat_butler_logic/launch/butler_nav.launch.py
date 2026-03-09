@@ -94,7 +94,7 @@ def generate_launch_description():
 
     # NOTE: Run the GUI separately in its own terminal:
     #   ros2 run goat_butler_logic butler_gui
-    # Tkinter requires a terminal-inherited DISPLAY and crashes as a launch subprocess.
+    # The PySide6 GUI needs its own terminal with $DISPLAY set (Qt window).
 
     return LaunchDescription([
         declare_map,
