@@ -2,22 +2,17 @@
 navigation.launch.py  — Phase B: Autonomous Navigation with Saved Map
 ======================================================================
 Launches:
-  1. Ignition Gazebo cafe world + GOAT Butler robot (via spawn_robot.launch.py)
+  1. Ignition Gazebo + butler_v1 robot (via butler_v1_description/gazebo.launch.py)
   2. nav2_bringup (full Nav2 stack with AMCL + map_server)
   3. RViz with Nav2 default view
 
 Usage:
-  ros2 launch goat_butler_nav navigation.launch.py \\
-      map:=/absolute/path/to/cafe_map.yaml
+  ros2 launch goat_butler_nav navigation.launch.py \
+      map:=/absolute/path/to/butler_map.yaml
 
 Then in RViz:
   - Click "2D Pose Estimate" → click robot's starting position on map
-  - Click "Nav2 Goal"       → click destination (e.g., Table 1)
-
-The robot will plan a path and drive autonomously.
-
-NOTE: Update goat_butler_logic/config/cafe_config.yaml with the real
-Gazebo (x,y) coordinates of Kitchen and tables you read from the map.
+  - Click "Nav2 Goal"       → click destination
 """
 
 import os
@@ -33,7 +28,7 @@ def generate_launch_description():
 
     pkg_nav  = get_package_share_directory('goat_butler_nav')
     pkg_nav2 = get_package_share_directory('nav2_bringup')
-    pkg_desc = get_package_share_directory('goat_butler_description')
+    pkg_desc = get_package_share_directory('butler_v1_description')   # ← butler_v1
 
     nav2_params_file = os.path.join(pkg_nav, 'config', 'nav2_params.yaml')
 
@@ -42,22 +37,21 @@ def generate_launch_description():
     # ------------------------------------------------------------------ #
     declare_map = DeclareLaunchArgument(
         'map',
-        default_value=os.path.join(pkg_nav, 'maps', 'cafe_map.yaml'),
-        description='Full path to the cafe_map.yaml file saved during SLAM phase')
+        default_value=os.path.join(pkg_nav, 'maps', 'butler_map.yaml'),
+        description='Full path to the map YAML saved during SLAM phase')
 
     declare_x   = DeclareLaunchArgument('x',   default_value='0.0')
-    declare_y   = DeclareLaunchArgument('y',   default_value='-5.0',
-                                        description='Spawn inside cafe (y=-5 avoids doorway)')
+    declare_y   = DeclareLaunchArgument('y',   default_value='0.0')
     declare_yaw = DeclareLaunchArgument('yaw', default_value='0.0')
 
     map_yaml = LaunchConfiguration('map')
 
     # ------------------------------------------------------------------ #
-    # 1. Simulation (cafe world + robot + bridge)                         #
+    # 1. Simulation (butler_v1 in Gazebo)                                 #
     # ------------------------------------------------------------------ #
     spawn_robot = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
-            os.path.join(pkg_desc, 'launch', 'spawn_robot.launch.py')),
+            os.path.join(pkg_desc, 'launch', 'gazebo.launch.py')),
         launch_arguments={
             'x':   LaunchConfiguration('x'),
             'y':   LaunchConfiguration('y'),
@@ -75,7 +69,6 @@ def generate_launch_description():
             'use_sim_time':  'True',
             'map':           map_yaml,
             'params_file':   nav2_params_file,
-            # AMCL handles localisation — no SLAM
             'slam':          'False',
             'autostart':     'True',
         }.items()

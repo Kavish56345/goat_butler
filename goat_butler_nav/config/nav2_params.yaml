@@ -2,7 +2,7 @@
 # =================
 # Nav2 parameter file for the GOAT Butler robot in the cafe world.
 #
-# Robot: differential drive, footprint 0.70 x 0.39 m, LiDAR 6 m range
+# Robot: differential drive, footprint 0.50 x 0.36 m, LiDAR 30 m range
 # Localization: AMCL (requires a pre-saved map from slam.launch.py)
 # Global planner: NavFn (Dijkstra)
 # Local controller: DWB (Differential-drive model)
@@ -26,8 +26,8 @@ amcl:
     initial_pose_a: 0.0
     # Laser model
     laser_model_type: "likelihood_field"
-    laser_max_range: 6.0
-    laser_min_range: 0.12
+    laser_max_range: 30.0
+    laser_min_range: 0.20
     laser_likelihood_max_dist: 4.0
     laser_z_hit: 0.75          # trust LiDAR more (was 0.5), weights must sum to 1.0
     laser_z_short: 0.05
@@ -185,8 +185,8 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      # Robot footprint (0.70 × 0.39 m, origin at center)
-      footprint: "[ [-0.35, -0.20], [0.35, -0.20], [0.35, 0.20], [-0.35, 0.20] ]"
+      # Robot footprint (0.50 × 0.36 m, origin at center)
+      footprint: "[ [-0.25, -0.18], [0.25, -0.18], [0.25, 0.18], [-0.25, 0.18] ]"
       plugins: ["voxel_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -208,9 +208,9 @@ local_costmap:
           clearing: True
           marking: True
           data_type: "LaserScan"
-          raytrace_max_range: 6.0
+          raytrace_max_range: 30.0
           raytrace_min_range: 0.0
-          obstacle_max_range: 5.5
+          obstacle_max_range: 28.0
           obstacle_min_range: 0.0
       always_send_full_costmap: True
 
@@ -222,7 +222,7 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_footprint
-      footprint: "[ [-0.35, -0.20], [0.35, -0.20], [0.35, 0.20], [-0.35, 0.20] ]"
+      footprint: "[ [-0.25, -0.18], [0.25, -0.18], [0.25, 0.18], [-0.25, 0.18] ]"
       resolution: 0.05
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -236,9 +236,9 @@ global_costmap:
           clearing: True
           marking: True
           data_type: "LaserScan"
-          raytrace_max_range: 6.0
+          raytrace_max_range: 30.0
           raytrace_min_range: 0.0
-          obstacle_max_range: 5.5
+          obstacle_max_range: 28.0
           obstacle_min_range: 0.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
