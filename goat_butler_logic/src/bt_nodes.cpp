@@ -19,7 +19,8 @@ NavigateTo::NavigateTo(const std::string & name,
                        std::shared_ptr<rclcpp::Node> node)
 : BT::StatefulActionNode(name, config), node_(node)
 {
-  nav_client_ = rclcpp_action::create_client<Nav2Goal>(node_, "navigate_to_pose");
+  nav_client_  = rclcpp_action::create_client<Nav2Goal>(node_, "navigate_to_pose");
+  status_pub_  = node_->create_publisher<std_msgs::msg::String>("/butler_status", 10);
 }
 
 BT::PortsList NavigateTo::providedPorts()
@@ -80,6 +81,11 @@ BT::NodeStatus NavigateTo::onStart()
   RCLCPP_INFO(node_->get_logger(),
               "[NavigateTo] Sending Nav2 goal → '%s' (%.2f, %.2f, θ=%.2f)",
               goal_name.c_str(), goal.x, goal.y, goal.theta);
+
+  // Publish live status to /butler_status so the GUI log updates
+  auto status_msg = std_msgs::msg::String();
+  status_msg.data = "Navigating to " + goal_name;
+  status_pub_->publish(status_msg);
 
   goal_sent_    = false;
   result_ready_ = false;
@@ -189,7 +195,10 @@ BT::NodeStatus WaitForOrder::onRunning()
 WaitForConfirmation::WaitForConfirmation(const std::string & name,
                                          const BT::NodeConfiguration & config,
                                          std::shared_ptr<rclcpp::Node> node)
-: BT::StatefulActionNode(name, config), node_(node) {}
+: BT::StatefulActionNode(name, config), node_(node)
+{
+  status_pub_ = node_->create_publisher<std_msgs::msg::String>("/butler_status", 10);
+}
 
 BT::PortsList WaitForConfirmation::providedPorts()
 {
@@ -207,6 +216,11 @@ BT::NodeStatus WaitForConfirmation::onStart()
               "[WaitForConfirmation] Waiting for confirmation at '%s'...",
               location_.c_str());
 
+  // Notify GUI that robot is waiting at this location
+  auto smsg = std_msgs::msg::String();
+  smsg.data  = "Waiting at " + location_;
+  status_pub_->publish(smsg);
+
   // Create a service server that the host calls to confirm robot arrival
   srv_ = node_->create_service<Confirm>(
     "/confirm",
@@ -216,6 +230,10 @@ BT::NodeStatus WaitForConfirmation::onStart()
       if (req->location_id == location_) {
         confirmed_      = true;
         res->confirmed  = true;
+        // Notify GUI that confirmation was received
+        auto cmsg = std_msgs::msg::String();
+        cmsg.data  = "Confirmed at " + location_;
+        status_pub_->publish(cmsg);
         RCLCPP_INFO(node_->get_logger(),
                     "[WaitForConfirmation] Confirmed at '%s'!", location_.c_str());
       } else {

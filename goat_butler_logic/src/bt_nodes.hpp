@@ -33,6 +33,7 @@
 #include "geometry_msgs/msg/twist.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "std_msgs/msg/empty.hpp"
 #include "goat_butler_interfaces/srv/confirm.hpp"
@@ -82,6 +83,7 @@ public:
 private:
   std::shared_ptr<rclcpp::Node> node_;
   rclcpp_action::Client<Nav2Goal>::SharedPtr nav_client_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
   std::shared_future<GoalHandle::SharedPtr>  goal_future_;
   GoalHandle::SharedPtr                      goal_handle_;
 
@@ -138,6 +140,7 @@ public:
 private:
   using Confirm = goat_butler_interfaces::srv::Confirm;
   std::shared_ptr<rclcpp::Node> node_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr status_pub_;
   rclcpp::Service<Confirm>::SharedPtr srv_;
   bool        confirmed_{false};
   std::string location_;

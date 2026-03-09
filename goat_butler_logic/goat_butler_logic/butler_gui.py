@@ -17,8 +17,9 @@ ROS2 Interfaces used:
 
 import tkinter as tk
 from tkinter import ttk, messagebox
-import threading
+import signal
 import rclpy
+from rclpy.signals import SignalHandlerOptions
 from rclpy.node import Node
 from std_msgs.msg import String, Empty
 from goat_butler_interfaces.msg import Order
@@ -34,6 +35,14 @@ class ButlerGUINode(Node):
         self.order_pub  = self.create_publisher(Order,  '/order',  10)
         self.skip_pub   = self.create_publisher(String, '/skip',   10)
         self.cancel_pub = self.create_publisher(Empty,  '/cancel', 10)
+
+        # Latest status string from the BT brain (/butler_status topic)
+        self.latest_status: str = ''
+        self.create_subscription(
+            String, '/butler_status',
+            lambda msg: setattr(self, 'latest_status', msg.data),
+            10)
+
         self.get_logger().info('Butler GUI node started.')
 
     def send_order(self, table_ids: list[str]):
@@ -41,54 +50,32 @@ class ButlerGUINode(Node):
         msg.table_ids = table_ids
         msg.status    = 'new'
         self.order_pub.publish(msg)
-        self.get_logger().info(f'Order sent → {table_ids}')
+        self.get_logger().info(f'Order sent -> {table_ids}')
 
     def send_skip(self, table: str):
         msg = String()
         msg.data = table
         self.skip_pub.publish(msg)
-        self.get_logger().info(f'Skip sent → {table}')
+        self.get_logger().info(f'Skip sent -> {table}')
 
     def send_cancel(self):
         self.cancel_pub.publish(Empty())
         self.get_logger().info('Cancel sent.')
 
-    def call_confirm(self, location: str) -> bool:
-        """Async service call — runs in a daemon thread (NOT in the executor).
-
-        We must NOT call spin_until_future_complete here because the
-        MultiThreadedExecutor is already spinning on this node in main().
-        Instead we use call_async() and poll future.done() with a sleep
-        loop — the executor processes the response in the background.
+    def call_confirm_async(self, location: str):
+        """Returns (client, future) immediately — no blocking, no thread.
+        The caller must keep `client` alive until the future resolves.
+        rclpy.spin_once() on the Tkinter timer will process the response.
         """
-        import time
         client = self.create_client(Confirm, '/confirm')
         if not client.wait_for_service(timeout_sec=2.0):
             self.get_logger().warn(
-                f'/confirm service not available (robot not waiting at {location}?)')
-            return False
+                f'/confirm service not available (robot not at {location}?)')
+            return None, None
         req = Confirm.Request()
         req.location_id = location
         future = client.call_async(req)
-
-        # Poll — executor (running in main thread pool) will fill the future
-        timeout = 5.0
-        start   = time.monotonic()
-        while not future.done():
-            if time.monotonic() - start > timeout:
-                self.get_logger().warn(f'Confirm at {location} timed out (5 s).')
-                return False
-            time.sleep(0.05)
-
-        try:
-            result = future.result()
-            if result and result.confirmed:
-                self.get_logger().info(f'Confirmed at {location}!')
-                return True
-        except Exception as exc:
-            self.get_logger().error(f'Service call exception: {exc}')
-        self.get_logger().warn(f'Confirm at {location} rejected or timed out.')
-        return False
+        return client, future
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -142,6 +129,11 @@ class ButlerGUI:
         self.root.configure(bg=COLORS['bg'])
         self.root.resizable(False, False)
         self._build_ui()
+        self._last_status = ''
+        # Start the periodic ROS spin — keeps Tkinter as the main-loop owner
+        self.ros_spin_loop()
+        # Pipe /butler_status messages into the Activity Log
+        self._poll_status()
 
     def _build_ui(self):
         root = self.root
@@ -259,51 +251,79 @@ class ButlerGUI:
 
     def _on_confirm(self, location: str):
         self._log(f'Calling /confirm for {location}...')
-        # Run in thread to avoid blocking tkinter
-        threading.Thread(target=self._confirm_thread, args=(location,),
-                         daemon=True).start()
+        client, future = self.node.call_confirm_async(location)
+        if future is None:
+            self._log(f'{location}: Service unavailable (robot not waiting?)')
+            return
+        import time
+        start = time.monotonic()
+        # Poll on the main thread — spin_once() (running every 10ms) resolves it
+        self.root.after(50, lambda: self._poll_confirm(location, client, future, start))
 
-    def _confirm_thread(self, location: str):
-        ok = self.node.call_confirm(location)
-        result = '✅ Confirmed!' if ok else '❌ Not confirmed (robot not waiting?)'
-        self.root.after(0, lambda: self._log(f'{location}: {result}'))
+    def _poll_confirm(self, location, client, future, start):
+        import time
+        if future.done():
+            try:
+                result = future.result()
+                ok = result and result.confirmed
+            except Exception:
+                ok = False
+            msg = 'Confirmed!' if ok else 'Not confirmed (robot not waiting?)'
+            self._log(f'{location}: {msg}')
+            return  # done — no more scheduling
+        if time.monotonic() - start > 5.0:
+            self._log(f'{location}: Timed out waiting for confirm (5 s)')
+            return
+        # Future not ready yet — check again in 50 ms
+        self.root.after(50, lambda: self._poll_confirm(location, client, future, start))
 
     def _on_skip(self, table: str):
         self.node.send_skip(table)
-        self._log(f'Skip sent → {table}')
+        self._log(f'Skip sent -> {table}')
 
     def _on_cancel(self):
         self.node.send_cancel()
-        self._log('⛔ CANCEL sent — robot returning home.')
+        self._log('CANCEL sent — robot returning home.')
+
+    def ros_spin_loop(self):
+        """Non-blocking ROS spin on the Tkinter main thread every 10 ms."""
+        rclpy.spin_once(self.node, timeout_sec=0)
+        self.root.after(10, self.ros_spin_loop)
+
+    def _poll_status(self):
+        """Pipe /butler_status messages into the Activity Log every 200 ms."""
+        status = self.node.latest_status
+        if status and status != self._last_status:
+            self._log(f'[Robot] {status}')
+            self._last_status = status
+        self.root.after(200, self._poll_status)
 
     def run(self):
         self.root.mainloop()
+
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Entry point
 # ─────────────────────────────────────────────────────────────────────────────
 def main():
-    rclpy.init()
+    # Disable ROS signal handlers so they don't clash with Tkinter's
+    # C-level signal management — the root cause of the segfault.
+    # SignalHandlerOptions.NO is the correct Humble API equivalent of
+    # install_signal_handlers=False.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)   # fallback: reset to OS default
+    rclpy.init(args=None, signal_handler_options=SignalHandlerOptions.NO)
     ros_node = ButlerGUINode()
-
-    # MultiThreadedExecutor lets the service response callback and topic
-    # publishers run concurrently without crashing each other.
-    executor = rclpy.executors.MultiThreadedExecutor()
-    executor.add_node(ros_node)
-
-    spin_thread = threading.Thread(
-        target=executor.spin, daemon=True)
-    spin_thread.start()
 
     try:
         gui = ButlerGUI(ros_node)
-        gui.run()
-    except KeyboardInterrupt:
+        gui.run()  # ros_spin_loop() runs inside via root.after()
+    except (KeyboardInterrupt, SystemExit):
         pass
     finally:
-        ros_node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            ros_node.destroy_node()
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

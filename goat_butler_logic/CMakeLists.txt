@@ -63,4 +63,10 @@ install(PROGRAMS
   RENAME butler_gui
 )
 
+install(PROGRAMS
+  goat_butler_logic/butler_cli.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME butler_cli
+)
+
 ament_package()
