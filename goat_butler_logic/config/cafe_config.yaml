@@ -1,40 +1,35 @@
 # cafe_config.yaml
-# Coordinates are in the Gazebo/map frame (metres).
+# Coordinates are in the map frame (metres), theta in radians.
+# Captured using RViz "Publish Point" on the saved butler_map.
 #
-# IMPORTANT: After running SLAM (slam.launch.py), check RViz for the
-# actual (x, y) positions of kitchen and tables, then update here.
-# theta is the desired final heading in radians (0 = facing +X / East).
-#
-# Current values are approximate placeholders for the goat_cafe world.
-# Run:  ros2 run teleop_twist_keyboard teleop_twist_keyboard
-# Then check the robot's /odom or use RViz's "Publish Point" to read coords.
+# theta reference: 0 = facing +X (East), π/2 = North, -π/2 = South, π = West
 
 locations:
   home:
-    x: 0.0
-    y: 0.0
-    theta: 0.0
+    x: -2.6908
+    y:  2.6535
+    theta: 0.0       # 0° — facing East
 
   kitchen:
-    x: -3.5
-    y:  2.0
-    theta: 0.0
+    x:  1.5877
+    y:  5.1920
+    theta: -1.5708   # -90° — facing South
 
   table1:
-    x:  3.0
-    y: -2.0
-    theta: 0.0
+    x: -0.9508
+    y: -1.5378
+    theta: 0.0       # 0° — facing East
 
   table2:
-    x:  3.0
-    y:  0.0
-    theta: 0.0
+    x: -0.3018
+    y: -5.5336
+    theta: 3.1416    # 180° — facing West
 
   table3:
-    x:  3.0
-    y:  2.5
-    theta: 0.0
+    x:  1.4203
+    y: -5.5646
+    theta: 0.0       # 0° — facing East
 
 # Timeout for kitchen/table confirmation (milliseconds)
 timeouts:
-  confirmation_ms: 5000
+  confirmation_ms: 10000

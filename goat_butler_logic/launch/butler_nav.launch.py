@@ -54,12 +54,11 @@ def generate_launch_description():
     # ------------------------------------------------------------------ #
     declare_map = DeclareLaunchArgument(
         'map',
-        default_value=os.path.join(pkg_nav, 'maps', 'cafe_map.yaml'),
-        description='Full path to the cafe_map.yaml saved during SLAM phase')
+        default_value=os.path.join(pkg_nav, 'maps', 'butler_map.yaml'),
+        description='Full path to the butler_map.yaml saved during SLAM phase')
 
     declare_x   = DeclareLaunchArgument('x',   default_value='0.0')
-    declare_y   = DeclareLaunchArgument('y',   default_value='-5.0',
-                                        description='Spawn inside cafe (y=-5 avoids doorway)')
+    declare_y   = DeclareLaunchArgument('y',   default_value='0.0')
     declare_yaw = DeclareLaunchArgument('yaw', default_value='0.0')
 
     # ------------------------------------------------------------------ #
