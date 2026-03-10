@@ -1,3 +1,11 @@
 /cafe
 /donar_description
 /donar_robot_description
+1_Planning Butler Robot Workspace.md
+2_Butler Robot ROS2 Build.md
+3_Creating Navigation Package.md
+4_Migrating Butler Logic.md
+5_Fixing Butler GUI Segfault.md
+6_Nav2 Tuning and Configuration.md
+7_Fixing Butler GUI Segfault.md
+8_Refining Robot Speed.md

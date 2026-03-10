@@ -27,7 +27,7 @@
     <geometry>
       <mesh filename="file://$(find butler_v1_description)/meshes/base_link.stl" scale="0.001 0.001 0.001"/>
     </geometry>
-    <material name="silver"/>
+    <material name="cyan"/>
   </visual>
   <!-- Simple box collision — more stable than complex STL mesh -->
   <collision>
